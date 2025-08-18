@@ -32,8 +32,9 @@ PitWallX is perfect for:
 ---
 
 ## 📊 Example Outputs
-*(Add screenshots or gifs here of the Streamlit UI and exported PDF report)*
-
+![Screenshot](https://github.com/BicNasty/PitWallX/blob/main/Screenshot%202025-08-18%20162852.png)
+![Screenshot](https://github.com/BicNasty/PitWallX/blob/main/Screenshot%202025-08-18%20162911.png)
+![Screenshot](https://github.com/BicNasty/PitWallX/blob/main/Screenshot%202025-08-18%20162925.png)
 ---
 
 ## 🚀 Getting Started
