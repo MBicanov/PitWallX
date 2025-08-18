@@ -40,5 +40,5 @@ PitWallX is perfect for:
 
 ### 1️⃣ Clone the repository
 ```bash
-git clone https://github.com/YOUR_USERNAME/PitWallX.git
+git clone https://github.com/BicNasty/PitWallX.git
 cd PitWallX
