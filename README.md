@@ -43,3 +43,38 @@ PitWallX is perfect for:
 ```bash
 git clone https://github.com/MBicanov/PitWallX.git
 cd PitWallX
+```
+
+```bash
+python -m pip install -r requirements.txt
+python -m streamlit run PitWallX_streamlit_app.py
+```
+
+## Race strategy replay
+
+Select **Built-in samples → Monza**, choose a target driver in the sidebar, and open
+**Race strategy replay**. The bundled Monza timing is synthetic. For historical
+replay, select **FastF1 → Race (R)** and fetch the 2025 Italian Grand Prix or the
+2022 Hungarian Grand Prix. For uncached data, sign in on the Streamlit host using
+[FastF1's F1TV authentication instructions](https://github.com/theOehrly/Fast-F1/blob/main/docs/api_reference/accounts_auth.rst).
+
+The replay compares boxing now, boxing next lap, and extending before boxing.
+It uses only timing available by the target driver's selected lap crossing.
+FastF1 supplies tyre age and elapsed timing, and the model uses clean green laps
+to estimate current pace and wear. With a basic CSV, it infers tyre age from
+compound changes and sums contiguous lap times for a race clock. Same-compound
+stops cannot be inferred from those four CSV fields.
+
+The percentile columns show simulated time gained versus extending. These are
+scenario ranges without historical calibration. Rejoin rank is a lap-end
+projection among cars with usable timing and pace estimates. Rivals are assumed
+to stay out, and Green, VSC, and Safety Car are separate effective pit-loss
+scenarios. The break-even traffic loss is the median extra time the box-now
+plan can afford before the extend plan becomes faster. The replay compares
+timing for a single stop over the selected horizon and leaves tyre allocation
+and race-distance legality to the user.
+
+Set `OPENAI_API_KEY` on the Streamlit host to enable the optional GPT-6.2 Sol
+debrief. Clicking **Generate strategy debrief** sends the chosen decision
+summary and assumptions to OpenAI. The replay runs offline with the built-in
+samples without an API key.

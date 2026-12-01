@@ -1,6 +1,6 @@
 streamlit
-pandas
+pandas==2.3.3
 numpy
 matplotlib
-fastf1
+fastf1==3.10.0
 reportlab

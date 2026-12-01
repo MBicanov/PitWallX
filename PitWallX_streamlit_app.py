@@ -4,6 +4,8 @@ import numpy as np, pandas as pd
 import streamlit as st
 import matplotlib.pyplot as plt
 
+from replay_panel import show_replay
+
 F1_RED = "#E10600"; F1_BLACK = "#0A0A0A"
 st.set_page_config(page_title="PitWallX — Strategy Dash", layout="wide", page_icon="🏁")
 # v13 patch: avoid writing to widget-backed keys
@@ -42,7 +44,7 @@ source_list = ["Built-in samples", "Upload CSV", "FastF1"]
 source = st.sidebar.radio("Choose data source", source_list, index=get_state("source_index", 0), key="source_radio")
 set_state(source_index=source_list.index(st.session_state["source_radio"]))
 if get_state("last_source") != st.session_state["source_radio"]:
-    set_state(df=None, track_label=None, last_source=st.session_state["source_radio"], session_meta=None)
+    set_state(df=None, track_label=None, last_source=st.session_state["source_radio"], session_meta=None, loaded_session=None)
 
 df = get_state("df"); track_label = get_state("track_label", "")
 
@@ -67,7 +69,7 @@ elif st.session_state["source_radio"] == "Upload CSV":
         st.info("Upload a CSV to continue."); st.stop()
 
 else:  # FastF1
-    st.sidebar.caption("Load via FastF1 (requires internet and fastf1).")
+    st.sidebar.caption("Uncached timing data may require an F1TV Access account or higher. Sign in on the machine running PitWallX.")
     ff1_mode = st.sidebar.radio("Loader mode", ["Event Name", "Year + Round"], index=get_state("ff1_mode_idx",0), key="ff1_mode")
     set_state(ff1_mode_idx=["Event Name","Year + Round"].index(st.session_state["ff1_mode"]))
     if st.session_state["ff1_mode"] == "Event Name":
@@ -80,28 +82,36 @@ else:  # FastF1
     session_name = st.sidebar.selectbox("Session", ["R","Q","S","FP1","FP2","FP3"], index=get_state("ff1_sess_idx",0), key="ff1_sess")
     cache_dir = st.sidebar.text_input("FastF1 cache folder", get_state("ff1_cache",".fastf1_cache"), key="ff1_cache")
     fetch = st.sidebar.button("Fetch / Refresh via FastF1", key="ff1_fetch")
-    if fetch or (df is None and get_state("fastf1_loaded", False)):
+    if fetch:
         try:
             import fastf1 as f1
-            f1.Cache.enable_cache(cache_dir)
+            os.makedirs(cache_dir, exist_ok=True)
+            f1.Cache.configure(cache_dir=cache_dir)
             if st.session_state["ff1_mode"] == "Event Name":
                 ses = f1.get_session(int(year), event, session_name)
             else:
                 ses = f1.get_session(int(year), int(rnd), session_name)
             ses.load()
             laps = ses.laps
-            use = laps[["Driver","LapNumber","Compound","LapTime"]].dropna().copy()
+            use = laps.dropna(subset=["Driver", "LapNumber", "Compound", "LapTime"]).copy()
+            use["tyre_age"] = use["TyreLife"]
+            use["elapsed_s"] = use["Time"].dt.total_seconds()
+            use["clean_lap"] = (
+                use["PitInTime"].isna() & use["PitOutTime"].isna()
+                & use["TrackStatus"].eq("1") & use["IsAccurate"].eq(True)
+            )
             use["lap_time_s"] = use["LapTime"].dt.total_seconds()
             use = use.rename(columns={"Driver":"driver","LapNumber":"lap","Compound":"tyre"})
             mapping = {"SOFT":"S","MEDIUM":"M","HARD":"H","INTERMEDIATE":"I","WET":"W"}
             use["tyre"] = use["tyre"].astype(str).str.upper().map(mapping).fillna("M")
-            df = use[["driver","lap","tyre","lap_time_s"]].sort_values(["driver","lap"]).reset_index(drop=True)
+            use["lap"] = use["lap"].astype(int)
+            loaded_df = use[["driver","lap","tyre","lap_time_s","tyre_age","elapsed_s","clean_lap"]].sort_values(["driver","lap"]).reset_index(drop=True)
+            if loaded_df.empty:
+                raise ValueError("No timed laps returned. Check FastF1 sign-in and session availability.")
+            df = loaded_df
             track_label = event if event else f"Round {int(rnd)}"
-            set_state(df=df, track_label=track_label, fastf1_loaded=True,
-                      ff1_year_val=int(year), ff1_event_val=(event if event else get_state("ff1_event","")),
-                      ff1_round_val=int(rnd if not event else get_state("ff1_round",1)),
-                      ff1_sess_val=session_name,
-                      ff1_cache_val=cache_dir, session_meta={"source":"fastf1"})
+            set_state(df=df, track_label=track_label, loaded_session=ses,
+                      session_meta={"source":"fastf1", "session":session_name})
             st.success(f"Loaded {('round '+str(rnd)) if not event else event} {year} ({session_name}).")
         except Exception as e:
             st.error(f"FastF1 load failed: {e}")
@@ -191,6 +201,10 @@ def safe_index(lst, value, default=0):
     except Exception: return default
 target_driver = st.sidebar.selectbox("Target driver (fit tyre model)", drivers, index=safe_index(drivers, get_state("target_driver", drivers[0])), key="target_driver")
 rival_driver = st.sidebar.selectbox("Rival (for pit-window)", drivers, index=safe_index(drivers, get_state("rival_driver", drivers[min(1,len(drivers)-1)])), key="rival_driver")
+
+meta = get_state("session_meta") or {}
+if meta.get("source") != "fastf1" or meta.get("session") in {"R", "S"}:
+    show_replay(df, target_driver, pit_loss, n_iter)
 
 # ---------- Tyre Degradation ----------
 st.markdown(f"<div class='acc'><h3 style='margin:0;color:white'>Tyre Degradation — S/M/H (fitted on target)</h3></div>", unsafe_allow_html=True)
@@ -294,14 +308,7 @@ telA = telB = None
 meta = get_state("session_meta") or {}
 if meta.get("source") == "fastf1":
     try:
-        import fastf1 as f1
-        cache_dir = get_state("ff1_cache",".fastf1_cache")
-        f1.Cache.enable_cache(cache_dir)
-        if get_state("ff1_event_val") or get_state("ff1_event"):
-            ses = f1.get_session(int(get_state("ff1_year_val", get_state("ff1_year",2020))), get_state("ff1_event_val", get_state("ff1_event")), get_state("ff1_sess_val", get_state("ff1_sess","R")))
-        else:
-            ses = f1.get_session(int(get_state("ff1_year_val", get_state("ff1_year",2020))), int(get_state("ff1_round_val", get_state("ff1_round",1))), get_state("ff1_sess_val", get_state("ff1_sess","R")))
-        ses.load()
+        ses = get_state("loaded_session")
         laps_full = ses.laps
         lap_a = laps_full[(laps_full["Driver"]==dA) & (laps_full["LapNumber"]==lapA)].iloc[0]
         lap_b = laps_full[(laps_full["Driver"]==dB) & (laps_full["LapNumber"]==lapB)].iloc[0]
